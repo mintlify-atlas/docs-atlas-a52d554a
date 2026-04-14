@@ -1,0 +1,90 @@
+---
+title: "Avatar game: color and save personalized drawings"
+description: "Choose one of six character outlines, then touch colored swatches to flood-fill regions of the drawing. Save the finished avatar for use in Simon Says."
+---
+
+The Avatar game lets each child create a personalized character by coloring a pre-drawn outline. Children first select a drawing from a gallery of six characters, then touch colored swatches in a sidebar to pick a paint color and touch regions of the drawing to fill them. Finished avatars are saved to disk and used as player tokens in the Simon Says game. The entry point is `juego_personalizacion(device)`.
+
+## Game states
+
+The game runs through two states controlled by `game_state`:
+
+| State | Constant | Description |
+|---|---|---|
+| Selection | `STATE_SELECTION = 0` | Shows the 3×2 character grid; touch a thumbnail to select |
+| Coloring | `STATE_COLORING = 1` | Shows the selected outline with color sidebar; touch to fill |
+
+## State 1: character selection
+
+Six 150×150 px character thumbnails are arranged in a 3-column, 2-row grid within the calibrated work area. Each thumbnail has a white border and the character name printed above it. Touch a thumbnail to load that character and transition to the coloring state.
+
+Available characters:
+
+| Name | File |
+|---|---|
+| Dinosaurio | `./drawings/dinosaurio.png` |
+| Mago | `./drawings/mago.png` |
+| Robot | `./drawings/robot.png` |
+| Sirena | `./drawings/sirena.png` |
+| Superheroe | `./drawings/superheroe.png` |
+| Superheroina | `./drawings/superheroina.png` |
+
+## State 2: coloring
+
+Once a character is selected, the drawing is resized to fill the coloring area (viewport width minus the 170 px sidebar). The outline is extracted using Canny edge detection (thresholds 20 and 180), and a colorable mask is computed from the alpha channel minus the detected edges.
+
+### Color palette
+
+Nine color swatches are displayed in a vertical sidebar on the left. Touch a swatch to make it the active color. The selected color is highlighted with a white border.
+
+| Label | BGR value |
+|---|---|
+| Azul | `(255, 0, 0)` |
+| Verde | `(0, 255, 0)` |
+| Rojo | `(0, 0, 255)` |
+| Amarillo | `(0, 255, 255)` |
+| Magenta | `(255, 0, 255)` |
+| Cian | `(255, 255, 0)` |
+| Morado | `(128, 0, 128)` |
+| Skin (light beige) | `(152, 194, 229)` |
+| Negro | `(0, 0, 0)` |
+
+### Flood-fill coloring
+
+<Steps>
+  <Step title="Select a color">
+    Touch any swatch in the left sidebar. The active color updates immediately.
+  </Step>
+  <Step title="Touch a region">
+    Touch anywhere inside a colorable region of the drawing (not on an outline edge). The system computes the drawing-relative coordinates and calls `cv2.floodFill` with the active color, filling the connected region bounded by the outline edges.
+  </Step>
+  <Step title="Continue coloring">
+    Touch different regions with the same or a different color to build up the full coloring. Outline lines are preserved on top of fills by re-applying the edge mask after each fill operation.
+  </Step>
+</Steps>
+
+## Saving an avatar
+
+Press **`s`** to save. The terminal prompts for:
+
+1. The child's name
+2. Their group number
+
+The system sanitizes both inputs (alphanumeric characters and underscores only) and writes the colored drawing to:
+
+```text
+avatars/{name}_{group}.png
+```
+
+The `avatars/` directory is created automatically if it does not exist. The saved file contains only the drawing area — the color sidebar is excluded.
+
+<Tip>
+Avatars saved here are loaded directly by the Simon Says game. Run the Avatar game for each participating child before starting Simon Says.
+</Tip>
+
+## Controls
+
+| Key | Action |
+|---|---|
+| `s` | Save the current avatar (prompts for name and group) |
+| `q` | Quit the game |

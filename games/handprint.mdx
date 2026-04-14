@@ -1,0 +1,75 @@
+---
+title: "Handprint game: paint with your fingers on a surface"
+description: "Children press fingers or whole hands onto the projected surface to leave colored paint marks. Touch a color button on the left to switch paint color."
+---
+
+The Handprint game is an open-ended painting activity. Children press fingers, palms, or entire hands onto the projected table surface and the system draws colored circles at each detected touch point, accumulating all marks on a persistent canvas. A row of four color selector buttons is projected on the left side of the work area; touching a button changes the active paint color. The entry point is:
+
+```python
+juego_handprint(device, offset=10)
+```
+
+The `offset` parameter is defined in the function signature but the depth thresholds are configured from `dmax_map.txt` (dmax − 7, dmin = dmax − 50), consistent with other games.
+
+## Color buttons
+
+Four colored buttons are projected vertically along the left edge of the work area. Each button is 100 px wide and 60 px tall, spaced evenly across the visible height:
+
+| Button label | BGR color |
+|---|---|
+| Rojo | `(0, 0, 255)` |
+| Verde | `(0, 255, 0)` |
+| Azul | `(255, 0, 0)` |
+| Amarillo | `(0, 255, 255)` |
+
+Touch a button to set the active paint color. Button labels are printed in white centered within each rectangle. The system detects button touches by mapping the touch contour centroid to viewport coordinates and checking against each button's bounding rectangle.
+
+## How painting works
+
+<Steps>
+  <Step title="Select a color">
+    Touch one of the four color buttons on the left side of the projection. The active color is stored in `draw_color` and all subsequent strokes use that color.
+  </Step>
+  <Step title="Paint the surface">
+    Press any finger or part of your hand onto the surface inside the calibrated work area. The depth camera detects all touch contours with an area greater than 50 px². Each point along the contour is mapped to viewport coordinates via `window_to_viewport` and drawn as a **3 px circle** on the persistent canvas `handprint_screen`.
+  </Step>
+  <Step title="Switch colors and continue">
+    Touch a different color button at any time. New strokes use the new color immediately. Previous strokes remain on the canvas because `handprint_screen` accumulates without being cleared between frames — only the button overlay is redrawn each frame.
+  </Step>
+</Steps>
+
+## Canvas persistence
+
+The key design of this game is that `handprint_screen` is a separate NumPy array from `videobeam_screen`. Each frame:
+
+1. `videobeam_screen` is copied from `handprint_screen` (preserving all previous marks).
+2. The color buttons are drawn on top of `videobeam_screen`.
+3. New touch points are written to `handprint_screen` so they persist into the next frame.
+
+This means strokes are never erased during a session. To clear the canvas, quit and restart the game.
+
+## Coordinate mapping
+
+Touch points from the depth ROI (cropped to the calibrated window) are mapped to the videobeam viewport with scale factors:
+
+```python
+sx = float(xv_max - xv_min) / (xw_max - xw_min)
+sy = float(yv_max - yv_min) / (yw_max - yw_min)
+
+def window_to_viewport(x_touch, y_touch):
+    x_viewport = int(xv_min + (x_touch) * sx)
+    y_viewport = int(yv_min + (y_touch - yw_min) * sy)
+    return x_viewport, y_viewport
+```
+
+Touch points that fall within a button's bounding rectangle are used for color selection only and are not drawn as paint marks.
+
+## Controls
+
+| Key | Action |
+|---|---|
+| `q` | Quit the game |
+
+<Note>
+No paint color is active at startup (`draw_color = None`). Children must touch a color button before any marks appear on the canvas.
+</Note>

@@ -1,0 +1,63 @@
+---
+title: "Memory game: match animal pairs with physical pieces"
+description: "Assign hidden animal images to colored shape pieces, then pick them up one at a time to reveal and match identical pairs before all pairs are found."
+---
+
+The Memory game is a classic concentration-style matching activity built for physical colored shape pieces. Children place an even number of pieces on the table, the system secretly assigns a random animal to each piece, and then children take turns lifting pieces to reveal the animals hidden beneath them. Finding a matching pair removes those pieces from play; matching all pairs wins the game. The entry point is `juego_memoria(device)`.
+
+## Setup and piece assignment
+
+<Steps>
+  <Step title="Place pieces on the table">
+    Arrange an even number of colored shape pieces in the calibrated work area. The RGB camera continuously detects shapes and colors using HSV masking. The debug window shows green contours around recognized pieces.
+  </Step>
+  <Step title="Assign animals and start">
+    Press **`c`** to lock in the current piece positions. The system checks that the count is even, then randomly samples from the five available animals and assigns each animal to exactly two pieces (pairs). The assignment is stored in `figure_animal_map[(shape, color)] → animal_name`.
+  </Step>
+  <Step title="Reveal pieces one at a time">
+    Pick up a piece from the table. After **1.5 seconds** (TIME_TO_DISPLAY), the animal image assigned to that piece appears projected at the piece's last known position, scaled to approximately 12 cm × 12 cm in the viewport.
+  </Step>
+  <Step title="Match or miss">
+    Pick up a second piece. If both revealed animals are the same, the correct sound plays and both images stay visible for **3 seconds** (TIME_BEFORE_REMOVE) before being removed from the map. If the animals differ, the wrong sound plays and you must replace the pieces and try again.
+  </Step>
+  <Step title="Win the game">
+    When all pairs have been matched, the victory sound plays and a confetti video (`videos/confetti.mp4`) loops on the projector screen until the game exits.
+  </Step>
+</Steps>
+
+## Animal images
+
+Five animal images are available. Each game randomly selects `num_pieces / 2` distinct animals and pairs them:
+
+| Animal | File |
+|---|---|
+| León (Lion) | `./images/leon.png` |
+| Elefante (Elephant) | `./images/elefante.png` |
+| Gato (Cat) | `./images/gato.png` |
+| Perro (Dog) | `./images/perro.png` |
+| Pajarito (Bird) | `./images/pajarito.png` |
+
+Images with an alpha channel are composited onto the black videobeam background using per-pixel alpha blending.
+
+## Timing constants
+
+| Constant | Value | Effect |
+|---|---|---|
+| `TIME_TO_DISPLAY` | 1.5 s | Delay between picking up a piece and showing its animal |
+| `TIME_BEFORE_REMOVE` | 3 s | How long a matched pair stays visible before disappearing |
+
+## Sounds
+
+| Event | File |
+|---|---|
+| Correct match | `./sounds/correct.mp3` |
+| Wrong match | `./sounds/incorrect.mp3` |
+| All pairs matched | `./sounds/victory.mp3` |
+
+## Movement detection
+
+Between frames the game computes the absolute difference of two Gaussian-blurred grayscale frames. If more than 1 000 pixels change significantly (`movement_threshold = 1000`), the system pauses for 200 ms before processing piece detection. This prevents false shape detections caused by hands moving across the table.
+
+<Warning>
+The number of pieces placed on the table must be **even**. If an odd number is detected when you press `c`, the system prints a warning and does not start the game.
+</Warning>

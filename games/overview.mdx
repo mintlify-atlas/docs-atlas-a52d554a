@@ -1,0 +1,57 @@
+---
+title: "Games overview: seven AR educational activities"
+description: "MagicboARd includes seven augmented reality games for preschool children. Touch a thumbnail on the projected menu to launch any game instantly."
+---
+
+MagicboARd ships with seven educational games, each designed to develop a specific cognitive or motor skill in preschool children. The game menu is displayed by `mostrar_menu_juegos(device)` at startup: it projects seven 150×150 pixel thumbnails arranged in a four-column grid over the calibrated work area. A child selects a game simply by touching its thumbnail — the depth sensor detects the touch and launches the corresponding function immediately.
+
+## How the menu works
+
+The menu loads one image per game from `./images/games/` and positions them on the videobeam screen using the same viewport coordinates established during calibration. A white border is drawn around each thumbnail, and the game name is printed below it. Touch detection uses the same dmin/dmax depth masking pipeline as every other game: a touch event is registered when a pixel inside a thumbnail's bounding box falls within the calibrated depth range.
+
+```python
+games_images = {
+    "La Vieja":      "./images/games/tictactoe.png",
+    "Simon Dice":    "./images/games/simon.png",
+    "Memoria":       "./images/games/memory.jpg",
+    "Clasificacion": "./images/games/classification.png",
+    "Avatares":      "./images/games/avatar.png",
+    "Mano":          "./images/games/handprint.jpg",
+    "Piano":         "./images/games/piano.jpg"
+}
+```
+
+## Physical vs. touch-only games
+
+Four games use **physical colored shape pieces** placed on the table as game tokens. The remaining three are purely touch-based.
+
+| Mode | Games |
+|---|---|
+| Physical pieces | Piano, Memory, Classification, Tic-Tac-Toe |
+| Touch-only | Handprint, Avatar, Simon Says |
+
+## All seven games
+
+<CardGroup cols={2}>
+  <Card title="Piano" icon="music" href="/games/piano">
+    Place colored shapes on the table and touch them to trigger animal sounds. Each color maps to a different sound.
+  </Card>
+  <Card title="Memory" icon="grid-2" href="/games/memory">
+    Place an even set of colored pieces, then pick them up one by one to reveal and match hidden animal image pairs.
+  </Card>
+  <Card title="Classification" icon="shapes" href="/games/classification">
+    Sort virtual or physical shape pieces into two projected oval zones, grouping by shape or by color.
+  </Card>
+  <Card title="Handprint" icon="hand" href="/games/handprint">
+    Press fingers and palms onto the surface to leave colored paint marks. Select a color by touching a projected button.
+  </Card>
+  <Card title="Avatar" icon="paintbrush" href="/games/avatar">
+    Choose a character outline and flood-fill its regions with colors. Save the finished avatar with a child's name.
+  </Card>
+  <Card title="Simon Says" icon="gamepad-2" href="/games/simon-says">
+    A two-player sequence memory game where players build and repeat growing button sequences using their saved avatars.
+  </Card>
+  <Card title="Tic-Tac-Toe" icon="grid-3x3" href="/games/tic-tac-toe">
+    Play the classic 3×3 grid game using physical colored shape pieces as tokens. The system detects pieces and enforces turns.
+  </Card>
+</CardGroup>

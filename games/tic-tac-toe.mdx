@@ -1,0 +1,99 @@
+---
+title: "Tic-Tac-Toe: play with physical shape pieces"
+description: "Two players use physical colored shape pieces as tokens on a projected 3×3 grid. The system detects shapes, enforces turns, and draws the winning line."
+---
+
+Tic-Tac-Toe projects a classic 3×3 grid and lets two players use physical colored shape pieces as their tokens. Each player claims a distinct shape type (circle, triangle, or square) by placing their first piece; the system then enforces turns and detects wins automatically. No keyboard input is required during play — only piece placement. The entry point is `juego_tic_tac_toe(device)`.
+
+## Board setup
+
+A white-line grid is drawn on the videobeam screen at startup. The grid fills the entire calibrated viewport:
+
+- **Cell width** = `(xv_max − xv_min) / 3`
+- **Cell height** = `(yv_max − yv_min) / 3`
+
+The board state is stored in a 3×3 matrix `tablero`, initialized to `None` in every cell.
+
+## Piece detection and turn enforcement
+
+The game uses only the RGB stream (no depth camera). Each frame, `detect_color_and_shape` runs HSV segmentation across six colors (Rojo, Verde, Azul, Amarillo, Naranja, Morado) with a minimum contour area of 250 px². Detected shapes are classified as círculo (>4 vertices), cuadrado (4 vertices), or triángulo (3 vertices).
+
+Turn assignment works as follows:
+
+<Steps>
+  <Step title="First piece defines Player 1">
+    The first shape placed on the board sets `player1_shape` and `figuras_permitidas`. The game immediately hands the turn to Player 1's shape type.
+  </Step>
+  <Step title="Second distinct shape defines Player 2">
+    The next detected shape of a **different** type sets `player2_shape`. The turn passes to Player 2.
+  </Step>
+  <Step title="Alternating turns">
+    After each valid placement, `turno_jugador` switches between `player1_shape` and `player2_shape`. A shape placed out of turn or in an occupied cell is silently ignored.
+  </Step>
+</Steps>
+
+## Cell mapping
+
+A detected shape's contour centroid is transformed to absolute image coordinates, then mapped to a grid cell:
+
+```python
+def detectar_casilla(x, y):
+    x_scaled = (x - xw_min) * (xv_max - xv_min) / (xw_max - xw_min) + xv_min
+    y_scaled = (y - yw_min) * (yv_max - yv_min) / (yw_max - yw_min) + yv_min
+    col = int((x_scaled - xv_min) / cell_width)
+    row = int((y_scaled - yv_min) / cell_height)
+    return row, col  # if within [0,2] × [0,2]
+```
+
+## Win detection
+
+After each successful placement, `verificar_victoria` checks all rows, columns, and both diagonals for three matching shape types:
+
+```python
+def verificar_victoria(matriz_figuras):
+    for i in range(3):
+        # rows and columns
+        ...
+    # main diagonal (0,0)→(2,2)
+    # anti-diagonal (0,2)→(2,0)
+    return victoria, inicio, fin
+```
+
+When a winning line is found, `dibujar_linea_ganadora` draws a green line (thickness 5) through the centers of the three winning cells.
+
+## Tie detection
+
+If all 9 cells are filled and no winner is detected, the system prints `"Tablero completo sin victorias. Empate."` — a tie. No winning line is drawn.
+
+## Automatic reset
+
+After a win or tie, the game waits for all pieces to be physically removed from the table. Once `figuras_detectadas` is empty, all board state is cleared and the game restarts from scratch:
+
+```python
+tablero = [[None for _ in range(num_cols)] for _ in range(num_rows)]
+player1_shape = None
+player2_shape = None
+figuras_permitidas = set()
+turno_jugador = None
+```
+
+## Movement detection
+
+To avoid false piece registrations while hands are in motion, the game computes the per-pixel absolute difference between consecutive grayscale frames (Gaussian-blurred, 21×21). If more than **250 pixels** change (`movement_threshold = 250`), the frame is skipped with a 200 ms pause:
+
+```python
+if movement_area > movement_threshold:
+    time.sleep(0.2)
+    previous_frame = gray_current
+    continue
+```
+
+## Controls
+
+| Key | Action |
+|---|---|
+| `q` | Quit the game |
+
+<Note>
+Each player must use a **different shape type**. Using the same shape as your opponent (for example, both using circles) prevents Player 2 from being registered and the game will not proceed past Player 1's assignments.
+</Note>

@@ -1,0 +1,128 @@
+---
+title: "Configuration reference: calibration parameters and files"
+description: "Complete reference for MagicboARd's calibration JSON, depth surface map, and runtime constants controlling touch sensitivity, display, and game behaviour."
+---
+
+MagicboARd's runtime behaviour is controlled by two persisted calibration files produced during setup, plus a set of constants hardcoded in `main.py`. This page documents every parameter, its meaning, and where it is consumed. Run `calibrate_area.py` once to generate the calibration files before launching any game.
+
+## `config/ultima_configuracion_coordenadas.json`
+
+This file is written by `calibrate_area.py` at the end of the calibration wizard and read by every game function at startup. It encodes the relationship between the camera's pixel grid (window space) and the projector's pixel grid (viewport space).
+
+**Example content:**
+
+```json
+{
+    "xv_min": 200,
+    "xv_max": 1080,
+    "yv_min": 100,
+    "yv_max": 700,
+    "xw_min": 100,
+    "xw_max": 540,
+    "yw_min": 80,
+    "yw_max": 400
+}
+```
+
+### Viewport (projector) bounds
+
+<ParamField path="xv_min" type="integer">
+  Left edge of the projected work area in projector pixels. Marks the x coordinate on the 1280×800 canvas where game content begins. Derived from the horizontal position of the left calibration square's centroid.
+</ParamField>
+
+<ParamField path="xv_max" type="integer">
+  Right edge of the projected work area in projector pixels. Together with `xv_min`, this defines the horizontal extent of the interactive projection region.
+</ParamField>
+
+<ParamField path="yv_min" type="integer">
+  Top edge of the projected work area in projector pixels. The game menu applies an additional `vertical_offset = -50` to this value to shift the display slightly upward.
+</ParamField>
+
+<ParamField path="yv_max" type="integer">
+  Bottom edge of the projected work area in projector pixels. The viewport height is `yv_max - yv_min`.
+</ParamField>
+
+### Window (camera) bounds
+
+<ParamField path="xw_min" type="integer">
+  Left edge of the work area in camera pixels. Pixels to the left of this column in the 640×480 camera frame are ignored during game processing. Derived from the horizontal centroid of the calibration squares as seen by the camera.
+</ParamField>
+
+<ParamField path="xw_max" type="integer">
+  Right edge of the work area in camera pixels. `calibrate_area.py` applies a scale factor of 1.16 to the right side to account for perspective difference between the camera angle and the projector angle.
+</ParamField>
+
+<ParamField path="yw_min" type="integer">
+  Top edge of the work area in camera pixels. `calibrate_area.py` applies a scale factor of 1.12 to expand the top boundary, similarly compensating for perspective.
+</ParamField>
+
+<ParamField path="yw_max" type="integer">
+  Bottom edge of the work area in camera pixels. The depth map dimensions are `(yw_max - yw_min) × (xw_max - xw_min)`.
+</ParamField>
+
+---
+
+## `config/dmax_map.txt`
+
+This file is written by `calculate_dmax` in `calibrate_area.py` after recording 500 depth frames of the bare table surface. It is read at the start of every game that performs touch detection.
+
+**Format:** a flat list of space-separated integers, one per pixel of the work area, stored by `numpy.savetxt`. At runtime, each game reshapes this into a 2-D array:
+
+```python
+dmax_map = np.loadtxt("config/dmax_map.txt", dtype=int)
+dmax_map = dmax_map.reshape((yw_max - yw_min, xw_max - xw_min))
+```
+
+**Content:** each value is the **modal depth** (the most frequently observed depth value across 500 frames) at that pixel position, in millimetres. The mode is used rather than the mean because depth measurements cluster around the true surface value — the mode is robust to temporary occlusions and noise spikes that would bias the mean.
+
+The calibration loop counts per-pixel depth frequency across the range 500–4000 mm using a 3-D accumulator array and selects the argmax:
+
+```python
+dmax_map = np.argmax(depth_accum, axis=2) + min_depth
+```
+
+<Warning>
+If the table surface, projector height, or Kinect position changes after calibration, `dmax_map.txt` will be stale. Any object that was present on the table during calibration will be encoded into the surface model and will not register as a touch. Re-run `calibrate_area.py` whenever the physical setup changes.
+</Warning>
+
+---
+
+## Runtime parameters (hardcoded in source)
+
+### Display and system
+
+| Parameter | Value | Location | Description |
+|-----------|-------|----------|-------------|
+| `videobeam_resolution` | `(1280, 800)` | `piano()` signature | Projector canvas size in pixels; passed as a default argument and used to size the `videobeam_screen` NumPy array |
+| `view_width`, `view_height` | `1280`, `800` | All game functions | Local names for the same projector dimensions; used when computing button positions and grid layouts |
+| `vertical_offset` | `−50` | `mostrar_menu_juegos()` | Applied to `yv_min` and `yv_max` in the game menu to shift the entire interface upward, compensating for any vertical offset between the calibrated area and the desired menu layout |
+
+### Depth calibration
+
+| Parameter | Value | Location | Description |
+|-----------|-------|----------|-------------|
+| `num_frames` | `500` | `calculate_dmax()` | Number of depth frames captured to build the surface map; more frames increase mode accuracy at the cost of a longer calibration wait |
+| `min_depth` | `500` | `calculate_dmax()` | Minimum depth value (mm) included in the frequency accumulator; filters out pixels too close to be the table surface |
+| `max_depth` | `4000` | `calculate_dmax()` | Maximum depth value (mm); filters out invalid or out-of-range readings |
+
+### Piano game
+
+| Parameter | Value | Description |
+|-----------|-------|-------------|
+| `min_contour_area` | `500` px² | Minimum contour area for a colour blob to be considered a physical shape piece. Smaller regions are treated as noise and ignored. |
+| `max_contour_area` | `20000` px² | Maximum contour area; filters out very large detections that are likely background artefacts or the operator's hands during setup. |
+| `touch_duration_threshold` | `3` frames | Number of consecutive frames a touch must appear in the temporal history before it registers as a confirmed event. Works in conjunction with the `deque(maxlen=5)` sliding window. |
+
+### Memory game (physical dimensions)
+
+The memory game uses physical dimensions to correctly size animal card images relative to the projection:
+
+| Parameter | Value | Description |
+|-----------|-------|-------------|
+| `ancho_fisico_cm` | `192` cm | Physical width of the projected area in centimetres. Defines the pixel-per-centimetre ratio along the x axis. |
+| `alto_fisico_cm` | `120` cm | Physical height of the projected area in centimetres. Defines the pixel-per-centimetre ratio along the y axis. |
+| `tamano_fichas_cm` | `12` cm | Display size of animal card images in centimetres. Converted to pixels as `tamano_fichas_cm * (view_width / ancho_fisico_cm)`. |
+
+<Tip>
+If the projector is repositioned so that the projection covers a different physical area, update `ancho_fisico_cm` and `alto_fisico_cm` in `juego_memoria` to keep animal card sizes proportional. These values are not read from the calibration JSON and must be changed directly in the source.
+</Tip>

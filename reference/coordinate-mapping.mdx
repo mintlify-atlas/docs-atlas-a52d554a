@@ -1,0 +1,114 @@
+---
+title: "Window-to-viewport coordinate mapping explained"
+description: "How MagicboARd translates touch and shape coordinates from Kinect camera pixels to projector pixels using calibrated per-axis linear scale factors."
+---
+
+MagicboARd operates in two distinct pixel coordinate spaces simultaneously: the camera's 640×480 frame (window space) and the projector's 1280×800 canvas (viewport space). A linear scale transform converts any point detected in window space to the corresponding location on the projected surface. This mapping is used for rendering shape outlines, placing game elements at touch positions, and correctly locating physical piece centres.
+
+## The two coordinate spaces
+
+**Window space** is the coordinate system of the Kinect RGB and depth frames. The full frame is 640×480 pixels, but only the calibrated sub-region is used:
+
+```text
+Full frame: [0:480, 0:640]
+Work area:  [yw_min:yw_max, xw_min:xw_max]
+```
+
+Coordinates in window space come directly from the NumPy arrays produced by `np.frombuffer`. Contour points, centroids, and piece bounding boxes are all initially in this space.
+
+**Viewport space** is the coordinate system of the projector canvas. The canvas is always 1280×800, but the projected work area is a calibrated sub-region of that canvas:
+
+```text
+Full canvas: [0:800, 0:1280]
+Work area:   [yv_min:yv_max, xv_min:xv_max]
+```
+
+All drawing operations — contours, circles, images — are performed in viewport space before `cv2.imshow` sends the canvas to the projector.
+
+## Scale factors
+
+The scale factors convert a distance measured in window pixels to an equivalent distance in viewport pixels:
+
+```python
+sx = float(xv_max - xv_min) / (xw_max - xw_min)
+sy = float(yv_max - yv_min) / (yw_max - yw_min)
+```
+
+Both factors are computed once at game startup, after loading the calibration JSON. They remain constant for the duration of a game session.
+
+## The `window_to_viewport` function
+
+All games share the same core mapping function, defined locally inside each game function:
+
+```python
+def window_to_viewport(x_touch, y_touch):
+    x_viewport = int(xv_min + (x_touch) * sx)
+    y_viewport = int(yv_min + (y_touch - yw_min) * sy)
+    return x_viewport, y_viewport
+```
+
+The x and y axes behave differently because of how the depth ROI is cropped:
+
+- **X axis**: `depth_roi = depth_data[yw_min:yw_max, xw_min:xw_max]` — the depth ROI is already cropped so that column 0 of `depth_roi` corresponds to column `xw_min` of the full frame. Touch contour points `cx` are therefore already relative to `xw_min`, and no subtraction is needed before multiplying by `sx`.
+- **Y axis**: When touch points come from the full-frame camera image (rather than the cropped ROI), the y coordinate still carries the `yw_min` offset, so `(y_touch - yw_min)` is applied before scaling.
+
+<Note>
+This asymmetry exists because depth-derived touch points are extracted from `depth_roi` (already cropped) while RGB-derived shape contours may be extracted from either the cropped or the full frame depending on the game. Always verify which coordinate origin a point is relative to before passing it to `window_to_viewport`.
+</Note>
+
+## Mapping shape contours to viewport (piano game)
+
+The piano game maps entire shape contours — not just centroids — into viewport space so that it can draw a filled overlay at the correct position on the projected surface:
+
+```python
+cnt_vp = []
+for point in cnt:
+    x_win, y_win = point[0]
+    x_viewport, y_viewport = window_to_viewport(x_win, y_win)
+    cnt_vp.append([[x_viewport, y_viewport]])
+cnt_vp = np.array(cnt_vp, dtype=np.int32)
+
+cv2.drawContours(videobeam_screen, [cnt_vp], -1,
+                 color_bgr.get(color_name, (255, 255, 255)),
+                 thickness=cv2.FILLED)
+```
+
+Each vertex of the contour is individually transformed, preserving the shape's geometry in viewport space. The filled contour is drawn on `videobeam_screen` — the 1280×800 canvas — so the projector illuminates exactly the area where the physical shape piece was detected.
+
+## Mapping physical piece centres (classification game)
+
+When the classification game runs with physical pieces, it maps the centre of each detected piece's bounding box rather than transforming the full contour:
+
+```python
+x, y, w, h = cv2.boundingRect(cnt)
+centro_x = x + w // 2
+centro_y = y + h // 2
+
+sx = float(xv_max - xv_min) / (xw_max - xw_min)
+sy = float(yv_max - yv_min) / (yw_max - yw_min)
+
+x_viewport = int(xv_min + (centro_x * sx))
+y_viewport = int(yv_min + (centro_y * sy) - 30)  # -30 offset for piece thickness
+```
+
+<Note>
+The −30 px y-offset is applied because the Kinect observes the **top face** of a physical piece, which sits a few centimetres above the table surface. The piece centre as seen from above is therefore slightly higher in the depth image than the point where the piece actually sits on the table. The 30 px correction shifts the rendered game element downward so that it visually aligns with the piece's footprint on the projected surface rather than its top edge.
+</Note>
+
+## Full mapping example
+
+Given a calibration where the work area spans `xw_min=100, xw_max=540, yw_min=80, yw_max=400` in camera space and `xv_min=200, xv_max=1080, yv_min=100, yv_max=700` in viewport space:
+
+```text
+sx = (1080 - 200) / (540 - 100) = 880 / 440 = 2.0
+sy = (700 - 100) / (400 - 80)  = 600 / 320 = 1.875
+```
+
+A touch point at camera coordinates `(cx=220, cy=240)` maps to:
+
+```text
+x_viewport = 200 + 220 * 2.0       = 640
+y_viewport = 100 + (240 - 80) * 1.875 = 400
+```
+
+The projected marker would appear at `(640, 400)` on the 1280×800 canvas — the horizontal centre of the viewport work area.

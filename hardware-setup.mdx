@@ -1,0 +1,89 @@
+---
+title: "Hardware setup for MagicboARd spatial AR"
+description: "Set up the Kinect v1 and video projector for MagicboARd. Covers mounting height, resolution, camera and projector coordinate spaces, and hardware specs."
+---
+
+MagicboARd requires three hardware components: a Microsoft Kinect v1 sensor, a video projector, and a Windows PC capable of running the sensor and projection simultaneously. Getting the physical arrangement right is essential — the Kinect must see the entire projected area, and the projector must fill the intended play surface without overshoot or keystone distortion.
+
+## Hardware components
+
+| Component | Specification | Notes |
+|---|---|---|
+| Microsoft Kinect v1 | RGB: 640×480, Depth: 640×480 | Kinect for Windows or Kinect for Xbox 360 with the Windows adapter |
+| Video projector | 1280×800 native resolution | Must be capable of projecting horizontally onto a table surface |
+| Windows PC | Windows 10 or 11, USB 2.0 or 3.0 port | Must have the Kinect SDK v1.8 and OpenNI2 runtime installed |
+
+<Tip>
+  Before mounting anything, open **Kinect Studio** (included with the Kinect SDK) and confirm that both the RGB and depth streams show a clear, live image of the room. If either stream is blank, resolve the USB or power connection issue before continuing with mounting — repositioning a mounted sensor is cumbersome.
+</Tip>
+
+## Mounting the Kinect sensor
+
+Mount the Kinect sensor on a stable overhead support — a ceiling bracket, a camera tripod arm, or a dedicated boom stand — so that it looks straight down at the table surface. The recommended mounting height is approximately **2.4 metres** above the table.
+
+At this height the Kinect's 640×480 depth and RGB frames cover a working area of roughly **192 cm × 120 cm** on the table surface. These are the physical dimensions the software expects:
+
+```python
+# From juego_memoria in main.py
+ancho_fisico_cm = 192  # Physical width of the projection in cm
+alto_fisico_cm  = 120  # Physical height of the projection in cm
+```
+
+The sensor should be positioned so that its field of view is centred on the table and the entire projected area falls within the frame with a small margin. Tilt the sensor as little as possible — the depth-to-touch algorithm assumes the surface is roughly perpendicular to the sensor's optical axis. Excessive tilt skews the per-pixel depth baseline and reduces touch accuracy.
+
+## Setting up the projector
+
+Point the projector downward at the table from the same overhead support as the Kinect, or from a separate mount beside it. Configure the projector output to **1280×800** in your Windows display settings and set it as an extended display (not mirrored). MagicboARd opens its projection window on this secondary display.
+
+Adjust the projector's zoom and focus until the projected image fills the intended play area on the table with sharp edges. Avoid keystone correction if possible — hardware keystone distortion changes the apparent shape of projected objects and can misalign the coordinate mapping. Physical repositioning of the projector angle is preferable.
+
+## Coordinate systems
+
+MagicboARd uses two coordinate spaces that must be aligned by calibration before the system can detect touches accurately:
+
+**Camera (window) space — 640×480 pixels**
+
+This is the native resolution of both the Kinect RGB camera and the depth sensor. All touch detection and physical piece recognition happen in this space. Coordinates are written as `(xw, yw)` in the source code, where `xw_min`, `xw_max`, `yw_min`, `yw_max` define the rectangular region of the camera frame that corresponds to the table surface.
+
+**Projector (viewport) space — 1280×800 pixels**
+
+This is the full resolution of the projector output. Game graphics are drawn in this space. Coordinates are written as `(xv, yv)`, where `xv_min`, `xv_max`, `yv_min`, `yv_max` define the rectangle on the projector frame that corresponds to the same physical table area.
+
+The calibration step computes the linear scale factors between the two spaces:
+
+```python
+# From main.py piano() — representative of all games
+sx = float(xv_max - xv_min) / (xw_max - xw_min)
+sy = float(yv_max - yv_min) / (yw_max - yw_min)
+
+def window_to_viewport(x_touch, y_touch):
+    """Convert camera pixel coordinates to projector pixel coordinates."""
+    x_viewport = int(xv_min + (x_touch) * sx)
+    y_viewport = int(yv_min + (y_touch - yw_min) * sy)
+```
+
+These factors are saved to `config/ultima_configuracion_coordenadas.json` during calibration and loaded by every game at startup.
+
+## Hardware specifications summary
+
+| Parameter | Value |
+|---|---|
+| Kinect RGB resolution | 640×480 px |
+| Kinect depth resolution | 640×480 px |
+| Projector resolution | 1280×800 px |
+| Kinect mounting height | ~2.4 m above table |
+| Recommended working area width | ~192 cm |
+| Recommended working area height | ~120 cm |
+| Depth range (calibration) | 500 mm – 4000 mm |
+| Calibration frames captured | 500 frames |
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Install software dependencies and run MagicboARd for the first time.
+  </Card>
+  <Card title="Calibration overview" icon="crosshairs" href="/calibration/overview">
+    Run area calibration and build the depth baseline map.
+  </Card>
+</CardGroup>

@@ -1,0 +1,165 @@
+---
+title: "Area calibration using projected marker squares"
+description: "Understand how calibrar_mesa_y_detectar_toques projects two white squares and detects them to compute the camera-to-projector coordinate mapping."
+---
+
+Area calibration establishes the relationship between the Kinect camera's pixel coordinates and the projector's pixel coordinates by projecting two known marker squares and detecting where the camera sees them. The projector positions are known exactly at the time of projection; the camera positions are measured by computer vision. Together, these four anchor points define the eight bounds — `xw_min`, `xw_max`, `yw_min`, `yw_max` in camera space and `xv_min`, `xv_max`, `yv_min`, `yv_max` in projector space — that all runtime coordinate mapping depends on.
+
+## How `calibrar_mesa_y_detectar_toques` works
+
+The main calibration function runs a loop that projects squares, waits for a camera frame, attempts detection, and repeats until two squares are successfully found.
+
+### Step 1: Project the calibration squares
+
+`proyectar_cuadrados(view_width, view_height)` draws two 50×50 px white squares onto a black 1280×800 canvas:
+
+- **Bottom-left square** — `x=250`, `y=view_height - 50` (i.e., `y=750`). Centroid at `(275, 775)`.
+- **Top-right square** — `x=view_width - margen - cuadrado_size = 1280 - 250 - 50 = 980`, `y=250`. Centroid at `(1005, 275)`.
+
+The margin of 250 px keeps both markers well within the projector's displayable area and away from the edges, where lens distortion could affect detection accuracy.
+
+### Step 2: Capture a camera frame
+
+After displaying the squares with `cv2.imshow`, the loop calls `cv2.waitKey(2000)` to give the projector two seconds to stabilise before reading a frame from the color stream. The frame is flipped horizontally with `cv2.flip(frame_bgr, 1)` to match the Kinect's mirror-reversed output.
+
+### Step 3: Detect the squares
+
+`detectar_cuadrados(frame)` finds white square contours in the camera image:
+
+1. Converts the frame to grayscale.
+2. Applies a binary threshold at intensity 200 — bright projected squares become white blobs, the dark table becomes black.
+3. Finds external contours with `cv2.findContours`.
+4. Filters contours by area (must exceed 400 px²) and by shape (polygon approximation must yield exactly 4 vertices).
+5. Returns contours sorted by area ascending, so the two smallest qualifying squares are used first.
+
+### Step 4: Compute coordinate bounds
+
+For each detected contour, the function computes the centroid using image moments:
+
+```python
+M = cv2.moments(cuadrado)
+cx = int(M['m10'] / M['m00'])
+cy = int(M['m01'] / M['m00'])
+```
+
+The two centroids in camera space become `xw_min`/`xw_max` and `yw_min`/`yw_max`. The known projector centroids become `xv_min`/`xv_max` and `yv_min`/`yv_max`. Both pairs are sorted so `_min` is always less than `_max`:
+
+```python
+xw_min, xw_max = sorted([puntos_camara[1][0], puntos_camara[0][0]])
+yw_min, yw_max = sorted([puntos_camara[0][1], puntos_camara[1][1]])
+
+xv_min, xv_max = sorted([x1, x2])
+yv_min, yv_max = sorted([y1, y2])
+```
+
+### Step 5: Apply scale factors to the depth ROI
+
+The color camera and depth sensor have slightly different fields of view. To ensure the depth ROI covers the full workspace, scale factors `fx=1.16` and `fy=1.12` are applied outward from the ROI centre:
+
+```python
+factor_escala_x = 1.16
+factor_escala_y = 1.12
+
+xw_centro = (xw_min + xw_max) // 2
+yw_centro = (yw_min + yw_max) // 2
+
+xw_min     = xw_min - 10
+xw_max_escalado = min(640, int(xw_centro + (xw_max - xw_centro) * factor_escala_x))
+yw_min_escalado = max(0,   int(yw_centro - (yw_centro - yw_min) * factor_escala_y))
+```
+
+The result is a depth ROI that is slightly larger than the color-camera-detected workspace, compensating for the small offset between the two sensors.
+
+## Full calibration loop (lines 125–196)
+
+```python
+while True:
+    proyeccion, x_izquierda, y_izquierda, x_derecha, y_derecha, cuadrado_size, \
+        centroide_izquierda, centroide_derecha = proyectar_cuadrados(view_width, view_height)
+    cv2.imshow("Proyeccion", proyeccion)
+    cv2.waitKey(2000)
+
+    frame = color_stream.read_frame()
+    frame_data = frame.get_buffer_as_uint8()
+    frame_array = np.ndarray((frame.height, frame.width, 3), dtype=np.uint8, buffer=frame_data)
+    frame_bgr = cv2.cvtColor(frame_array, cv2.COLOR_RGB2BGR)
+    frame_bgr = cv2.flip(frame_bgr, 1)
+    cuadrados_detectados = detectar_cuadrados(frame_bgr)
+
+    if len(cuadrados_detectados) >= 2:
+        puntos_camara = []
+        for cuadrado in cuadrados_detectados[:2]:
+            M = cv2.moments(cuadrado)
+            if M['m00'] != 0:
+                cx = int(M['m10'] / M['m00'])
+                cy = int(M['m01'] / M['m00'])
+                puntos_camara.append([cx, cy])
+
+        if len(puntos_camara) == 2:
+            xw_min, xw_max = sorted([puntos_camara[1][0], puntos_camara[0][0]])
+            yw_min, yw_max = sorted([puntos_camara[0][1], puntos_camara[1][1]])
+
+            x1, y1 = centroide_izquierda
+            x2, y2 = centroide_derecha
+
+            xv_min, xv_max = sorted([x1, x2])
+            yv_min, yv_max = sorted([y1, y2])
+
+            xw_min = max(0, min(xw_min, 640))
+            xw_max = max(0, min(xw_max, 640))
+            yw_min = max(0, min(yw_min, 480))
+            yw_max = max(0, min(yw_max, 480))
+
+            factor_escala_x = 1.16
+            factor_escala_y = 1.12
+
+            xw_centro = (xw_min + xw_max) // 2
+            yw_centro = (yw_min + yw_max) // 2
+
+            xw_min = xw_min - 10
+            xw_max_escalado = min(640, int(xw_centro + (xw_max - xw_centro) * factor_escala_x))
+            yw_min_escalado = max(0, int(yw_centro - (yw_centro - yw_min) * factor_escala_y))
+
+            depth_roi_escalado = depth_data[yw_min_escalado:yw_max, xw_min:xw_max_escalado]
+
+            cv2.rectangle(proyeccion, (xv_min, yv_min), (xv_max, yv_max), (0, 255, 0), 2)
+            cv2.imshow("Proyeccion", proyeccion)
+
+            cv2.rectangle(frame_bgr, (xw_min, yw_min_escalado),
+                          (xw_max_escalado, yw_max), (255, 0, 0), 2)
+            cv2.imshow("Camara", frame_bgr)
+            cv2.waitKey(5000)
+            break
+```
+
+## Coordinate variable reference
+
+| Variable | Space | Coordinate system | Meaning |
+|---|---|---|---|
+| `xw_min`, `xw_max` | Camera / window | 640×480 px | Left and right bounds of the workspace in camera pixels |
+| `yw_min`, `yw_max` | Camera / window | 640×480 px | Top and bottom bounds of the workspace in camera pixels |
+| `xv_min`, `xv_max` | Projector / viewport | 1280×800 px | Left and right bounds of the workspace in projector pixels |
+| `yv_min`, `yv_max` | Projector / viewport | 1280×800 px | Top and bottom bounds of the workspace in projector pixels |
+
+## Saved JSON format
+
+After calibration completes, the eight bounds are written to `config/ultima_configuracion_coordenadas.json`. The values below reflect a real calibration run:
+
+```json
+{
+  "xv_min": 250,
+  "xv_max": 980,
+  "yv_min": 250,
+  "yv_max": 550,
+  "xw_min": 80,
+  "xw_max": 560,
+  "yw_min": 100,
+  "yw_max": 400
+}
+```
+
+Games and `main.py` read this file at startup to initialise touch-to-projector coordinate mapping without running calibration again.
+
+<Warning>
+Calibration must be redone any time the Kinect sensor or the video projector is physically moved, even slightly. A shift of a few centimetres in either device changes the spatial relationship between camera space and projector space, making all saved coordinate bounds invalid and causing touch detection to misfire.
+</Warning>

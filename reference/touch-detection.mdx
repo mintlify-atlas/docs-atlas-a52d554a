@@ -1,0 +1,150 @@
+---
+title: "Touch detection: depth masking and temporal filtering"
+description: "How MagicboARd converts raw Kinect depth data into reliable touch events using dmin/dmax thresholding, a four-stage noise filter, and temporal accumulation."
+---
+
+MagicboARd detects touch by comparing each depth frame against a pre-recorded model of the table surface. Pixels whose depth falls within a thin band above the surface are considered touches. Because raw depth data from the Kinect is noisy, four cascaded filters clean the mask before contour analysis extracts touch point coordinates. This page describes the full detection pipeline as implemented across the game modules in `main.py`.
+
+## Overview
+
+The algorithm has five stages:
+
+1. Capture a depth frame and crop it to the calibrated work area
+2. Apply a per-pixel dmin/dmax threshold to isolate the touch zone
+3. Run a four-step spatial noise filter
+4. Accumulate masks over time to suppress transient noise (piano game)
+5. Extract touch centroids from surviving contours
+
+## dmin/dmax offset reference by game
+
+Different games use different threshold offsets to accommodate hand thickness and gameplay sensitivity requirements.
+
+| Game | dmax offset (from surface) | dmin offset (from adjusted dmax) |
+|------|---------------------------|----------------------------------|
+| Piano | −5 mm | −10 mm |
+| Handprint | −7 mm | −50 mm |
+| Classification | −7 mm | −50 mm |
+| Simon Says | −5 mm | −7 mm |
+| Avatar / Personalization | −7 mm | −15 mm |
+
+A larger dmin offset (e.g., −50 mm) creates a thick detection band, allowing the full palm to register as a touch. A narrow offset (e.g., −7 mm) detects only the fingertip making contact with the surface.
+
+## Step-by-step pipeline
+
+<Steps>
+  <Step title="Depth frame capture and ROI crop">
+    Each game loop reads one depth frame per iteration and extracts the calibrated work area:
+
+    ```python
+    depth_frame = depth_stream.read_frame()
+    depth_data = np.frombuffer(depth_frame.get_buffer_as_uint16(), dtype=np.uint16).reshape(480, 640)
+    depth_data = cv2.flip(depth_data, 1)
+    depth_roi = depth_data[yw_min:yw_max, xw_min:xw_max]
+    ```
+
+    The horizontal flip corrects for the mirror relationship between the Kinect's optical axis and the projected image. The resulting `depth_roi` array has shape `(yw_max - yw_min, xw_max - xw_min)` and contains depth values in millimetres.
+  </Step>
+
+  <Step title="Touch mask via dmin/dmax thresholding">
+    The pre-recorded surface map (`dmax_map`) is adjusted by game-specific offsets to define a thin detection shell just above the physical surface:
+
+    ```python
+    dmax_map = dmax_map - 5    # surface plane minus 5 mm
+    dmin_map = dmax_map - 10   # 10 mm above surface = touch zone
+    touch_mask = np.logical_and(depth_roi > dmin_map, depth_roi < dmax_map).astype(np.uint8) * 255
+    ```
+
+    Pixels where depth is **greater than** `dmin_map` and **less than** `dmax_map` are inside the touch zone and receive value 255. All other pixels are 0.
+
+    <Note>
+    Because the Kinect depth axis points away from the sensor (larger values = further away), `dmax_map` represents the table surface (furthest valid depth) and `dmin_map` is physically closer to the sensor. A finger touching the table produces a depth reading slightly less than the bare-surface depth, placing it between `dmin_map` and `dmax_map`.
+    </Note>
+  </Step>
+
+  <Step title="Spatial noise filter pipeline">
+    Raw depth masks contain salt-and-pepper noise, high-frequency spatial variation, and small isolated blobs. Four sequential operations address these problems:
+
+    ```python
+    # 1. Median filter — removes salt-and-pepper noise
+    touch_mask_filtered = cv2.medianBlur(touch_mask, ksize=5)
+
+    # 2. Gaussian blur — smooths edges
+    touch_mask_filtered = cv2.GaussianBlur(touch_mask_filtered, (7, 7), 0)
+
+    # 3. Box filter (low-pass) — further averages the smoothed mask
+    touch_mask_lowpass = cv2.boxFilter(touch_mask_filtered, ddepth=-1, ksize=(3, 3))
+
+    # 4. Binary threshold — converts the blurred values back to a clean binary mask
+    _, touch_mask_final = cv2.threshold(touch_mask_lowpass, 150, 255, cv2.THRESH_BINARY)
+
+    # 5. Morphological opening — removes small isolated blobs
+    kernel = np.ones((3, 3), np.uint8)
+    touch_mask_final = cv2.morphologyEx(touch_mask_final, cv2.MORPH_OPEN, kernel)
+    ```
+
+    **Why each stage is necessary:**
+
+    | Stage | Problem addressed | Mechanism |
+    |-------|------------------|-----------|
+    | `medianBlur(ksize=5)` | Salt-and-pepper noise — individual pixels randomly flip between 0 and 255 due to Kinect measurement error | The median is insensitive to single-pixel outliers without blurring edges as much as a Gaussian |
+    | `GaussianBlur((7,7), 0)` | High-frequency spatial variation — neighbouring pixels have slightly different depth readings even on a flat surface | A weighted average that preserves broad structure while suppressing rapid fluctuations |
+    | `boxFilter(ksize=(3,3))` | Residual fine-grained variation after the Gaussian pass | A uniform-weight average that further smooths the mask with a lower computational cost |
+    | `threshold(150, 255, THRESH_BINARY)` | The blurring operations convert the binary mask to a gradient; values below 150 represent noise or edge uncertainty | Re-binarises the mask so only regions that were strongly activated survive |
+    | `MORPH_OPEN (3×3 kernel)` | Small blobs (single pixels or 2–3 pixel clusters) that survive filtering but are too small to represent a finger contact | Erosion followed by dilation removes structures smaller than the kernel |
+  </Step>
+
+  <Step title="Temporal filtering (piano game)">
+    The piano game adds an extra temporal accumulation step using a sliding window of the last 5 frames:
+
+    ```python
+    touch_history = deque(maxlen=5)
+    touch_history.append(touch_mask_final)
+    accumulated_mask = np.sum(touch_history, axis=0)
+    accumulated_mask = np.clip(accumulated_mask, 0, 255).astype(np.uint8)
+    ```
+
+    A pixel in the accumulated mask reaches full intensity (255) only when it was active in multiple recent frames. A single-frame glitch — even if it survives the spatial filters — is suppressed because it contributes only 255 to the sum while the threshold requires consistent activation across at least 3 of 5 frames (`touch_duration_threshold = 3`).
+
+    <Info>
+    Temporal filtering is particularly important in the piano game because false positives would trigger audio playback, producing incorrect sounds. The handprint and classification games tolerate a higher false-positive rate in exchange for better spatial coverage.
+    </Info>
+  </Step>
+
+  <Step title="Touch point extraction via contour centroids">
+    Surviving foreground regions in the final mask are analysed with `findContours`. The area filter discards any contour smaller than 50 px², which eliminates residual noise that survived all previous stages. The centroid of each qualifying contour is the touch point:
+
+    ```python
+    contours, _ = cv2.findContours(touch_mask_final, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    for contour in contours:
+        area = cv2.contourArea(contour)
+        if area > 50:
+            M = cv2.moments(contour)
+            if M['m00'] != 0:
+                cx = int(M['m10'] / M['m00'])
+                cy = int(M['m01'] / M['m00'])
+    ```
+
+    The centroid coordinates `(cx, cy)` are in window (camera) space, relative to the cropped ROI. They are passed to `window_to_viewport` before being used for hit testing or rendering. See [Coordinate mapping](/reference/coordinate-mapping) for that conversion.
+  </Step>
+</Steps>
+
+## Piano game: shape-based touch detection
+
+The piano game extends the basic contour approach by overlaying captured shape masks against the touch mask. Rather than using the centroid alone, it checks whether any active touch pixel falls inside the area of a specific coloured shape:
+
+```python
+mask_shape = np.zeros_like(touch_mask_final)
+cv2.drawContours(mask_shape, [cnt], -1, 255, thickness=cv2.FILLED)
+
+touch_in_shape = cv2.bitwise_and(touch_mask_final, mask_shape)
+
+if np.any(touch_in_shape > 0):
+    if not figure_status[color_name]['active']:
+        sounds[color_name].play()
+```
+
+This approach works at the pixel level — any overlap between the touch region and the shape's interior is sufficient to trigger playback — making the system forgiving of imprecise touches from small children.
+
+<Warning>
+The piano game captures the shape layout before opening the depth stream. Pieces must be placed and then removed (user presses `r`) before touch detection begins. If pieces are left on the surface, their physical depth will partially overlap the touch zone and cause false activations.
+</Warning>

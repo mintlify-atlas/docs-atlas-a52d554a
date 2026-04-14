@@ -1,0 +1,90 @@
+---
+title: "Simon Says: a two-player sequence memory game"
+description: "Two players take turns extending a shared button sequence using their saved avatar tokens. One mistake resets the sequence with a new random starting player."
+---
+
+Simon Says is a two-player competitive memory game inspired by the classic Simon electronic game. Each player uses an avatar created in the Avatar game as their token. Players take turns: the active player repeats the existing sequence and adds one new button press; the sequence grows until a player makes a mistake. The entry point is `simon_dice(device)`.
+
+## Setup
+
+<Steps>
+  <Step title="Enter the group number">
+    The game prompts for a group number in the terminal. It then lists all avatar PNG files in the `avatars/` directory whose filename ends with that group number.
+  </Step>
+  <Step title="Select two players">
+    The operator selects two players by index from the printed list. Their avatar images are loaded from `avatars/`.
+  </Step>
+  <Step title="Game starts">
+    The two avatars appear in the center of the projected screen — Player 1 (top, rotated 90° clockwise) and Player 2 (bottom, rotated 90° counterclockwise). The starting player is chosen at random and their avatar is displayed at full brightness; the other avatar is dimmed to 50%.
+  </Step>
+</Steps>
+
+## Game board layout
+
+The board is divided into three vertical zones:
+
+- **Left zone** — four shape buttons for Player 1 (top player)
+- **Center** — two stacked avatar images
+- **Right zone** — four shape buttons for Player 2 (bottom player)
+
+Each side has four buttons arranged in a 2×2 grid:
+
+| Index | Shape | Color |
+|---|---|---|
+| 0 | Heart | Red `(0, 0, 255)` |
+| 1 | Star | Green `(0, 255, 0)` |
+| 2 | Diamond | Blue `(255, 0, 0)` |
+| 3 | Circle | Yellow `(0, 255, 255)` |
+
+The same four shapes appear mirrored on both sides. Player 1 touches the **left** buttons; Player 2 touches the **right** buttons. When a button is pressed, its mirror on the opposite side also illuminates briefly, giving both players visual feedback.
+
+## Sounds
+
+```python
+sonidos = [
+    'sounds/simon/F.mp3',
+    'sounds/simon/E.mp3',
+    'sounds/simon/D.mp3',
+    'sounds/simon/C.mp3',
+    'sounds/incorrect.mp3'  # index 4 — error sound
+]
+```
+
+Each button (index 0–3) plays the corresponding note. An incorrect button press plays `sounds/incorrect.mp3`.
+
+## Turn structure
+
+<Steps>
+  <Step title="Active player's turn">
+    The active player's avatar is highlighted at full brightness. They must first repeat the entire existing sequence by touching their side's buttons in order, then add one new button to extend it.
+  </Step>
+  <Step title="Sequence validation">
+    Each button press is compared against `sequence[len(current_input)]`. A correct press appends to `current_input`. An incorrect press triggers the error flow immediately.
+  </Step>
+  <Step title="Extend and hand off">
+    When `len(current_input) == len(sequence) + 1` (the player has repeated and added one new button), the updated sequence is saved, the turn counter increments, and the other player becomes active.
+  </Step>
+  <Step title="Error handling">
+    On a wrong button press, `incorrect.mp3` plays, a red **X** is drawn over the active player's avatar for 2 seconds, and the game resets: sequences are cleared and a new random starting player is chosen.
+  </Step>
+</Steps>
+
+## Error display
+
+```python
+def mostrar_error():
+    cv2.putText(videobeam_screen, "X", (x_position, y_position),
+                cv2.FONT_HERSHEY_SIMPLEX, 5, (0, 0, 255), 10)
+    cv2.imshow("Videobeam", videobeam_screen)
+    cv2.waitKey(2000)  # Show X for 2 seconds
+```
+
+## Controls
+
+| Key | Action |
+|---|---|
+| `q` | Quit the game |
+
+<Note>
+Simon Says requires at least two saved avatars in the `avatars/` folder for the selected group number. Run the Avatar game first if no avatars exist.
+</Note>

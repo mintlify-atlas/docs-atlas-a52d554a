@@ -1,0 +1,60 @@
+---
+title: "Calibration overview: aligning camera and projector"
+description: "Learn why MagicboARd requires two calibration phases and how they map the Kinect camera's 640×480 pixel space to the projector's 1280×800 viewport."
+---
+
+Before MagicboARd can detect touches accurately, the system must reconcile two different coordinate spaces: the Kinect color camera operates at 640×480 pixels, while the video projector outputs at 1280×800 pixels. Without calibration, a touch registered at camera position (120, 90) has no reliable mapping to a projector coordinate, so game elements cannot respond to where a child's hand actually is on the table. Calibration solves this by establishing a shared spatial reference between the two devices.
+
+## Calibration phases
+
+MagicboARd uses a two-phase calibration process. The first phase — area calibration — projects two white marker squares onto the table and uses the camera to find them, producing the coordinate bounds that define the interactive workspace. The second phase — depth map generation — captures 500 frames of depth data from the calibrated region to build a per-pixel baseline of the table surface, which the touch detection algorithm uses at runtime.
+
+<Steps>
+  <Step title="Run area calibration">
+    Execute `calibrate_area.py` with the Kinect connected and the projector displaying on the table. The script projects two 50×50 px white squares — one near the bottom-left of the workspace and one near the top-right — then waits two seconds for the camera to capture them.
+  </Step>
+  <Step title="Detect projected markers">
+    The `detectar_cuadrados` function applies a binary threshold at intensity 200 and runs contour detection to find the two squares in the camera image. Each detected contour's centroid becomes a camera-space anchor point.
+  </Step>
+  <Step title="Compute coordinate mappings">
+    Camera centroids define `xw_min`, `xw_max`, `yw_min`, `yw_max` (window space, 640×480 px). The known projector positions of the same squares define `xv_min`, `xv_max`, `yv_min`, `yv_max` (viewport space, 1280×800 px). Scale factors `fx=1.16` and `fy=1.12` are applied to the depth ROI to compensate for slight camera-projector parallax.
+  </Step>
+  <Step title="Generate the depth map">
+    With the workspace bounds established, `calculate_dmax` accumulates depth readings over 500 frames and computes the modal depth at each pixel. This produces the surface baseline map used for touch thresholding at runtime.
+  </Step>
+  <Step title="Save calibration outputs">
+    The script writes two files: `config/ultima_configuracion_coordenadas.json` stores the eight coordinate bounds, and `config/dmax_map.txt` stores the flattened depth map as integer millimeter values.
+  </Step>
+</Steps>
+
+## Calibration outputs
+
+After a successful calibration run, two files are written to the `config/` directory.
+
+**`config/ultima_configuracion_coordenadas.json`** — stores the eight coordinate bounds that map camera space to projector space:
+
+```json
+{
+  "xv_min": 275,
+  "xv_max": 1005,
+  "yv_min": 275,
+  "yv_max": 775,
+  "xw_min": 116,
+  "xw_max": 598,
+  "yw_min": 84,
+  "yw_max": 405
+}
+```
+
+**`config/dmax_map.txt`** — a flattened array of integer depth values in millimeters, one value per pixel of the calibrated ROI. Games load this file at startup to define the touch zone above the table surface.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Area calibration" icon="crosshairs" href="/calibration/area-calibration">
+    How projected marker squares are detected to compute workspace bounds in camera and projector space.
+  </Card>
+  <Card title="Depth map generation" icon="layer-group" href="/calibration/depth-mapping">
+    How 500 frames of depth data are accumulated to build a per-pixel surface baseline for touch detection.
+  </Card>
+</CardGroup>

@@ -1,0 +1,125 @@
+---
+title: "MagicboARd system architecture and data pipeline"
+description: "End-to-end overview of MagicboARd's hardware-software pipeline, from Kinect stream capture to OpenCV rendering on the projected surface."
+---
+
+MagicboARd ties together a Microsoft Kinect depth sensor, a video projector (videobeam), and an OpenCV/OpenNI2 processing loop to deliver an interactive tabletop experience. Frames from the Kinect's RGB and depth sensors are captured at 640×480 pixels, processed to detect color, shape, or touch events, and the results are rendered onto a 1280×800 fullscreen canvas that the projector displays on the physical surface.
+
+## Hardware components
+
+<CardGroup cols={2}>
+  <Card title="Kinect sensor" icon="camera">
+    Provides a 640×480 RGB color stream at 30 fps and a co-registered 640×480 16-bit depth stream. Both streams are opened through OpenNI2 and read frame-by-frame inside each game loop.
+  </Card>
+  <Card title="Video projector" icon="projector">
+    A 1280×800 projector treated as a second monitor. OpenCV opens a fullscreen window at display offset x=1920, placing it on the projector output. All visual game feedback is rendered there.
+  </Card>
+</CardGroup>
+
+## End-to-end data pipeline
+
+<Steps>
+  <Step title="OpenNI2 initialization and device open">
+    The entry point initializes the OpenNI2 runtime, pointing it at the redistributable DLL, then opens the first available Kinect device:
+
+    ```python
+    openni2.initialize("C:/Program Files/OpenNI2/Redist")
+    device = openni2.Device.open_any()
+    mostrar_menu_juegos(device)
+    ```
+
+    The `device` handle is passed to every game function, which opens its own streams as needed.
+  </Step>
+
+  <Step title="RGB stream — color and shape detection">
+    Games that detect physical pieces open a color stream:
+
+    ```python
+    rgb_stream = device.create_color_stream()
+    rgb_stream.start()
+    frame = rgb_stream.read_frame()
+    rgb_data = np.frombuffer(frame.get_buffer_as_uint8(), dtype=np.uint8).reshape(480, 640, 3)
+    rgb_data = cv2.cvtColor(rgb_data, cv2.COLOR_RGB2BGR)
+    rgb_data = cv2.flip(rgb_data, 1)
+    ```
+
+    Frames arrive as RGB and are converted to BGR for OpenCV. A horizontal flip corrects for the mirror orientation of the Kinect relative to the projected image.
+  </Step>
+
+  <Step title="Depth stream — touch detection">
+    Games that require touch open a depth stream separately (or alongside the RGB stream):
+
+    ```python
+    depth_stream = device.create_depth_stream()
+    depth_stream.start()
+    depth_frame = depth_stream.read_frame()
+    depth_data = np.frombuffer(depth_frame.get_buffer_as_uint16(), dtype=np.uint16).reshape(480, 640)
+    depth_data = cv2.flip(depth_data, 1)
+    ```
+
+    The resulting array contains per-pixel depth in millimetres. Values are 16-bit unsigned integers.
+  </Step>
+
+  <Step title="Region of interest — window-space crop">
+    Both streams are cropped to the calibrated work area before further processing. This eliminates pixels outside the physical table surface:
+
+    ```python
+    roi = rgb_data[yw_min:yw_max, xw_min:xw_max]
+    depth_roi = depth_data[yw_min:yw_max, xw_min:xw_max]
+    ```
+
+    The bounds (`xw_min`, `xw_max`, `yw_min`, `yw_max`) are loaded from the persisted calibration JSON at startup.
+  </Step>
+
+  <Step title="Game logic processing">
+    Each game function implements its own processing loop on top of the cropped frames. Color-and-shape detection converts the RGB ROI to HSV and applies `cv2.inRange` masks. Touch detection compares the depth ROI against a pre-recorded surface map (`dmax_map`). See the [Touch detection](/reference/touch-detection) and [Coordinate mapping](/reference/coordinate-mapping) pages for full details.
+  </Step>
+
+  <Step title="Rendering to the videobeam">
+    All games write into a `(800, 1280, 3)` NumPy canvas and display it via:
+
+    ```python
+    cv2.namedWindow("Videobeam", cv2.WND_PROP_FULLSCREEN)
+    cv2.moveWindow("Videobeam", 1920, 0)
+    cv2.setWindowProperty("Videobeam", cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
+    cv2.imshow("Videobeam", videobeam_screen)
+    ```
+
+    `moveWindow("Videobeam", 1920, 0)` positions the window at x=1920, which maps to the projector when it is configured as a second monitor to the right of the primary display.
+  </Step>
+</Steps>
+
+## Source modules
+
+| Module | Purpose |
+|--------|---------|
+| `main.py` | All game implementations (`piano`, `juego_handprint`, `juego_clasificacion`, `juego_memoria`, `simon_dice`, `juego_personalizacion`, `juego_tic_tac_toe`) and the main `mostrar_menu_juegos` entry point |
+| `calibrate_area.py` | One-time calibration wizard: projects alignment squares, detects them with the camera, computes window and viewport bounds, then records 500 depth frames to build the surface map |
+
+## Configuration files
+
+| File | Format | Written by | Read by |
+|------|--------|-----------|---------|
+| `config/ultima_configuracion_coordenadas.json` | JSON object | `calibrate_area.py` | Every game function at startup |
+| `config/dmax_map.txt` | Flat space-separated integers | `calibrate_area.py` | Every game that uses touch detection |
+
+Both files are produced once during setup and remain valid until the physical arrangement of the projector or Kinect changes. See [Configuration reference](/reference/configuration) for a full field listing.
+
+## Threading
+
+Most of MagicboARd's processing is single-threaded, running inside an OpenCV `while True` loop. The exception is the `simon_dice` game, which uses `threading.Thread` to play audio without blocking the game loop:
+
+```python
+def reproducir_sonido(i):
+    sonidos = ['sounds/simon/F.mp3', 'sounds/simon/E.mp3', 'sounds/simon/D.mp3',
+               'sounds/simon/C.mp3', 'sounds/incorrect.mp3']
+    if 0 <= i < len(sonidos):
+        sound = pygame.mixer.Sound(sonidos[i])
+        threading.Thread(target=sound.play).start()
+```
+
+Spawning a daemon thread for `sound.play()` prevents a 0.5–2 second audio clip from stalling frame capture and touch detection during gameplay.
+
+<Note>
+The `piano` game uses `pygame.mixer.Sound.play()` directly (non-blocking by default in pygame) and does not need threading. Only `simon_dice` uses explicit threads because of the tighter latency requirements of a competitive multi-player sequence game.
+</Note>

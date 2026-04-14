@@ -1,0 +1,76 @@
+---
+title: "Depth map generation for touch detection"
+description: "Learn how calculate_dmax accumulates 500 depth frames to build a per-pixel surface baseline that games use to define the touch zone above the table."
+---
+
+After area calibration identifies the workspace bounds, MagicboARd needs to know the exact depth of the table surface at every pixel in the calibrated region. Touch detection works by checking whether a depth reading falls in a thin layer just above this surface — too close means something (a hand) is touching the table; exactly at the surface means nothing is there. The `calculate_dmax` function builds this per-pixel surface model by accumulating a histogram of depth values over many frames and selecting the most frequently observed depth at each pixel: the statistical mode.
+
+<Note>
+Run `calculate_dmax` with the table completely clear — no objects, hands, or materials resting on the surface. Any obstruction during depth map generation will corrupt the baseline for the pixels it covers, causing false touch events in those areas at runtime.
+</Note>
+
+## How `calculate_dmax` works
+
+### Parameters
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `device` | OpenNI2 Device | — | The OpenNI2 device handle used to open a depth stream |
+| `calibrated_area` | tuple `(x, y, w, h)` | — | Pixel coordinates and dimensions of the depth ROI in camera space |
+| `xv_min`, `yv_min` | int | — | Top-left corner of the workspace in projector space |
+| `xv_max`, `yv_max` | int | — | Bottom-right corner of the workspace in projector space |
+| `num_frames` | int | `500` | Number of depth frames to accumulate |
+
+### Depth histogram accumulation
+
+The function allocates a three-dimensional NumPy array `depth_accum` of shape `(h, w, max_depth - min_depth + 1)` with `dtype=int`. The depth range is **500–4000 mm**, giving an accumulator depth of 3501 bins per pixel. For each of the `num_frames` frames, it reads a depth frame, flips it horizontally, extracts the calibrated ROI, and increments the histogram bin at the measured depth for every valid pixel:
+
+```python
+min_depth = 500
+max_depth = 4000
+depth_accum = np.zeros((h, w, max_depth - min_depth + 1), dtype=int)
+
+for _ in tqdm(range(num_frames), desc="Numero de frames", unit="frames"):
+    frame = depth_stream.read_frame()
+    depth_data = np.frombuffer(frame.get_buffer_as_uint16(), dtype=np.uint16).reshape(480, 640)
+    depth_data = cv2.flip(depth_data, 1)
+    depth_roi = depth_data[y:y+h, x:x+w]
+
+    valid_mask = (depth_roi >= min_depth) & (depth_roi <= max_depth)
+    valid_depth = depth_roi[valid_mask] - min_depth
+    indices = np.where(valid_mask)
+    depth_accum[indices[0], indices[1], valid_depth] += 1
+```
+
+Only depth values within the 500–4000 mm range contribute to the histogram; zero readings (no return from the sensor) and out-of-range values are ignored.
+
+### Computing the modal depth
+
+Once all frames are accumulated, `np.argmax` finds the bin with the highest count along the depth axis for every pixel. Adding `min_depth` converts the bin index back to millimetres:
+
+```python
+dmax_map = np.argmax(depth_accum, axis=2) + min_depth
+np.savetxt("config/dmax_map.txt", dmax_map.flatten(), fmt="%d")
+```
+
+The result is a 2D array of the same shape as the ROI (`h × w`), where each value is the most frequently observed depth in millimetres at that pixel over 500 frames. This is saved as a flat list of integers in `config/dmax_map.txt`.
+
+<Tip>
+Increasing `num_frames` to 1000 or more improves accuracy in environments with sensor noise, vibration, or ambient infrared interference. The trade-off is a proportionally longer calibration time. For a stable indoor installation, the default of 500 frames is sufficient.
+</Tip>
+
+## How games use the depth map
+
+At runtime, `main.py` loads `dmax_map.txt` and reshapes it to match the calibrated ROI dimensions. Touch detection uses a thin depth band just above the surface: `dmax_map - 5` defines the outer boundary of the touch zone (closest to the sensor), and `dmax_map - 10` defines the inner boundary (farthest from the sensor, just above the table). Any depth reading that falls between these two planes registers as a touch.
+
+```python
+dmax_map = dmax_map - 5
+dmin_map = dmax_map - 10
+touch_mask = np.logical_and(depth_roi > dmin_map, depth_roi < dmax_map).astype(np.uint8) * 255
+```
+
+The 5 mm and 10 mm offsets create a zone that is sensitive enough to detect a fingertip resting on the surface while rejecting the surface itself (at `dmax_map`) and objects floating several centimetres above it. After this threshold, the pipeline applies median blur, Gaussian blur, morphological opening, and connected-component filtering to remove sensor noise before interpreting touch centroids as game input.
+
+## Coordinate note
+
+`dmax_map` has shape `(yw_max - yw_min_escalado, xw_max_escalado - xw_min)` — it covers exactly the scaled depth ROI computed during area calibration. When `main.py` reads the file, it must reshape the flat array to these same dimensions, which it reconstructs from `config/ultima_configuracion_coordenadas.json`.

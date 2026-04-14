@@ -1,0 +1,60 @@
+---
+title: "MagicboARd: spatial AR games for preschool children"
+description: "MagicboARd turns any table into an interactive AR surface for preschool educational games using a Kinect depth sensor and a video projector."
+---
+
+MagicboARd is an interactive environment designed to foster cognitive, motor, and social skills in preschool children through collaborative and educational games. It combines a Microsoft Kinect depth sensor and a video projector to create a markerless touch surface on any table — no screen, stylus, or special furniture required. The project originates from Venezuelan university research: it was originally created by Anthony Barrios, then extended by Eduardo Arzolay and Luis Vásquez as their undergraduate thesis work.
+
+<Note>
+  MagicboARd requires **Python 3.12.10**. Other Python 3.12 patch versions may work, but 3.12.10 is the version the project was developed and tested on. Python 3.13 and above are not supported.
+</Note>
+
+## What MagicboARd does
+
+The system projects game content onto a table surface. The Kinect sensor continuously captures an RGB image and a depth frame at 640×480 resolution. When a child's hand or a physical piece comes close enough to the surface, the software detects that contact and translates it into an in-game event. The projector — running at 1280×800 — then updates the display in real time with visual and audio feedback.
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Depth-based touch detection" icon="hand-pointer">
+    The Kinect measures the distance from the sensor to every point in the scene. Any point closer than the calibrated surface baseline registers as a touch — no physical pressure sensor needed.
+  </Card>
+  <Card title="Physical piece detection" icon="shapes">
+    Some games recognise coloured physical objects placed on the table. HSV-based colour segmentation and contour approximation identify shape, colour, and position without markers or tags.
+  </Card>
+  <Card title="Seven educational games" icon="puzzle-piece">
+    Piano, Memory, Classification, Handprint, Avatar coloring, Simon Says, and Tic-Tac-Toe — each targeting different developmental skills.
+  </Card>
+  <Card title="Audio feedback" icon="volume-high">
+    Pygame plays sounds in response to touch events and game outcomes, giving children immediate auditory reinforcement.
+  </Card>
+  <Card title="Collaborative play" icon="people-group">
+    Games are designed for small groups, encouraging turn-taking, cooperation, and shared problem-solving among preschool-age children.
+  </Card>
+  <Card title="No special surface required" icon="table-cells">
+    Any flat table works as the play area. The projector and sensor work together to define and calibrate the interactive zone at runtime.
+  </Card>
+</CardGroup>
+
+## Two interaction modes
+
+MagicboARd supports two distinct ways children can interact with the system, depending on the game:
+
+**Virtual touch (depth detection):** The Kinect depth stream is compared frame-by-frame to a pre-computed baseline depth map (`dmax_map.txt`). When a pixel's depth reading drops below the baseline by a configurable threshold, that pixel is classified as a touch. OpenCV contour detection then extracts the centroid of each touch region. This mode is used in games like Piano, Handprint, and the game selection menu.
+
+**Physical pieces detection:** For games like Memory and Classification, children place coloured physical objects on the table. The Kinect's RGB camera captures the scene; the software applies HSV colour masks and `skimage` region properties to identify the objects' colours, shapes, and positions on the projected grid. This lets children manipulate tangible objects rather than touching the projected surface directly.
+
+## Project background
+
+MagicboARd was originally developed by Anthony Barrios as a bachelor's thesis project at a Venezuelan university. Eduardo Arzolay and Luis Vásquez later forked the repository and extended the platform with additional games and improvements as their own thesis work. The source code is available at [github.com/luisvpan/thesis](https://github.com/luisvpan/thesis).
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Install dependencies and run MagicboARd for the first time.
+  </Card>
+  <Card title="Hardware setup" icon="microchip" href="/hardware-setup">
+    Learn how to position the Kinect and projector correctly.
+  </Card>
+</CardGroup>

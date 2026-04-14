@@ -1,80 +1,116 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Get started with MagicboARd in five steps"
+description: "Install the Kinect SDK, set up Python dependencies with uv, connect your hardware, run calibration, and launch your first MagicboARd game session."
 ---
 
-## Get started in three steps
+Getting MagicboARd running requires a Windows PC, a Microsoft Kinect v1, and a video projector. The steps below walk you through installing the Kinect driver, setting up the Python environment, and running the calibration and main program for the first time.
 
-Get your documentation site running locally and make your first customization.
+<Warning>
+  MagicboARd requires **Windows**. The OpenNI2 runtime is initialised from the path `C:/Program Files/OpenNI2/Redist`, which is a Windows-specific installation directory. Linux and macOS are not supported.
+</Warning>
 
-### Step 1: Set up your local environment
+<Steps>
+  <Step title="Install the Kinect SDK for Windows">
+    Download and install the Kinect for Windows SDK v1.8 from Microsoft. This package includes the sensor drivers, the OpenNI2 runtime, and Kinect Studio — a tool you can use to verify the sensor is working before running MagicboARd.
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    1. Go to the [Kinect for Windows SDK v1.8 download page](https://www.microsoft.com/en-us/download/details.aspx?id=40278).
+    2. Download and run the installer.
+    3. Follow the installation wizard and accept all default component selections, including the Kinect sensor drivers.
+    4. Restart your computer when prompted.
 
-### Step 2: Deploy your changes
+    After installation, the OpenNI2 runtime will be available at `C:/Program Files/OpenNI2/Redist`, which is the path MagicboARd expects.
+  </Step>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+  <Step title="Install Python dependencies">
+    MagicboARd requires Python 3.12.10 and the following libraries:
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    | Package | Version (minimum) | Purpose |
+    |---|---|---|
+    | `mediapipe` | 0.10.21 | Hand landmark detection |
+    | `numpy` | 1.26.4 | Array operations and depth frame processing |
+    | `opencv-python` | 4.11.0.86 | Camera capture, colour segmentation, display |
+    | `openni` | 2.3.0 | OpenNI2 Python bindings for Kinect depth/RGB streams |
+    | `pygame` | 2.6.1 | Audio playback and game loop |
+    | `pysimplegui` | 5.0.8.3 | Game selection GUI |
+    | `scikit-image` | 0.25.2 | Region properties for physical piece detection |
+    | `tqdm` | 4.67.1 | Progress bars during calibration |
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    The recommended way to install dependencies is with [uv](https://docs.astral.sh/uv/), which reads the `pyproject.toml` and installs the exact versions needed:
 
-### Step 3: Go live
+    <CodeGroup>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    ```bash uv (recommended)
+    uv sync
+    ```
+
+    ```bash pip
+    pip install -r requirements.txt
+    ```
+
+    </CodeGroup>
+
+    <Note>
+      `pysimplegui` is served from a custom index (`https://PySimpleGUI.net/install`). If you use `uv`, this is handled automatically by the `pyproject.toml` configuration. If you use `pip`, install it separately with `pip install pysimplegui --extra-index-url https://PySimpleGUI.net/install`.
+    </Note>
+  </Step>
+
+  <Step title="Connect your hardware">
+    1. Connect the Kinect sensor to your PC via USB. Make sure the Kinect's power adapter is also plugged in — the Kinect requires external power and will not function on USB bus power alone.
+    2. Connect the video projector to your PC and set it up so it projects onto the table surface where children will play.
+    3. Open **Kinect Studio** (installed with the SDK) and confirm that both the RGB and depth streams show a live image. If the streams are blank or the device is not detected, check the USB and power connections before continuing.
+  </Step>
+
+  <Step title="Run calibration">
+    Before playing any game, you must calibrate the system so that the Kinect's camera coordinate space is aligned with the projector's viewport. Calibration also builds the baseline depth map used for touch detection.
+
+    ```bash
+    python calibrate_area.py
+    ```
+
+    The calibration script will:
+
+    1. Project two white squares onto the table surface.
+    2. Detect the squares using the Kinect's RGB camera to compute the mapping between camera pixels and projector pixels.
+    3. Capture 500 depth frames of the empty table surface to build `dmax_map.txt` — the per-pixel maximum depth baseline.
+    4. Save the calibration results to `config/ultima_configuracion_coordenadas.json` and `config/dmax_map.txt`.
+
+    Leave the table empty and well-lit during calibration. Any objects on the surface will corrupt the depth baseline.
+  </Step>
+
+  <Step title="Run the main program">
+    Once calibration is complete, launch MagicboARd:
+
+    ```bash
+    python main.py
+    ```
+
+    The program initialises the OpenNI2 runtime, opens the Kinect device, and presents the game selection interface. The key lines that run at startup are:
+
+    ```python
+    # From main.py __main__ block
+    openni2.initialize("C:/Program Files/OpenNI2/Redist")
+    device = openni2.Device.open_any()
+
+    menu_def = [['Opciones', ['Notas Musicales', 'Reconociendo Figuras', 'Dibujar',
+                              'Memoria', 'Manos', 'Clasificacion', 'Avatar',
+                              'Simon Dice', 'Vieja', 'Menu', 'Salir']]]
+    layout = [[sg.Menu(menu_def)], [sg.Text('Seleccione una opcion', size=(40,1))]]
+    window = sg.Window("Sistema Interactivo", layout)
+    ```
+
+    A **PySimpleGUI** window titled **Sistema Interactivo** appears with a top menu bar. Each menu item launches its corresponding game directly. Select **Menu** to open the projected touch-based game thumbnail launcher (`mostrar_menu_juegos`), or select any other item to launch that game immediately.
+
+    Choose **Salir** from the menu or close the window to exit.
+  </Step>
+</Steps>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Hardware setup" icon="microchip" href="/hardware-setup">
+    Detailed mounting requirements and coordinate system explanation.
+  </Card>
+  <Card title="Calibration" icon="crosshairs" href="/calibration/overview">
+    Understand how area calibration and depth mapping work under the hood.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

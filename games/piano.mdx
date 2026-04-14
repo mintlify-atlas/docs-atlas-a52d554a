@@ -1,0 +1,89 @@
+---
+title: "Piano game: touch colored shapes to play sounds"
+description: "Place colored shape pieces on the table, capture their positions, then touch each shape to trigger its assigned animal sound through the projector."
+---
+
+The Piano game turns physical colored shapes into a playable instrument. Children place colored pieces on the projected surface, the system memorizes each shape's position and color via the RGB camera, and then children press the pieces with their fingers to trigger different animal sounds. The function signature is:
+
+```python
+piano(device, videobeam_resolution=(1280, 800), min_contour_area=500, max_contour_area=20000)
+```
+
+## Color-to-sound mapping
+
+Each color maps to a distinct animal sound loaded at startup via `pygame.mixer.Sound`:
+
+| Color | Sound file | Animal |
+|---|---|---|
+| Rojo (Red) | `cardinal.mp3` | Cardinal bird |
+| Verde (Green) | `serpiente.mp3` | Snake |
+| Azul (Blue) | `delfin.mp3` | Dolphin |
+| Amarillo (Yellow) | `pollito.mp3` | Chick |
+| Negro (Black) | `oso.mp3` | Bear |
+| Morado (Purple) | `gato.mp3` | Cat |
+| Naranja (Orange) | `perro.mp3` | Dog |
+
+## HSV color ranges
+
+The system segments colors by converting the camera image to HSV and applying `cv2.inRange` with these bounds:
+
+```python
+color_ranges = {
+    "Rojo":     ([170, 50,  50],  [180, 255, 255]),
+    "Verde":    ([40,  50,  50],  [90,  255, 255]),
+    "Azul":     ([90,  50,  50],  [130, 255, 255]),
+    "Amarillo": ([20,  100, 100], [30,  255, 255]),
+    "Naranja":  ([0,   100, 100], [10,  255, 255]),
+    "Morado":   ([130, 50,  50],  [160, 255, 255]),
+    "Negro":    ([0,   0,   0],   [180, 255, 30]),
+}
+```
+
+A 5×5 morphological open+close operation cleans each mask before contour detection.
+
+## Shape classification
+
+After HSV masking, contours whose area falls between `min_contour_area` (500 px²) and `max_contour_area` (20 000 px²) are classified by approximating their polygon with epsilon = 4% of arc length:
+
+| Vertex count | Shape |
+|---|---|
+| 3 | Triángulo (triangle) |
+| 4, aspect ratio 0.85–1.15 | Cuadrado (square) |
+| 4, other ratios | Rectangulo (rectangle) |
+| > 4 | Circulo (circle) |
+
+## How to play
+
+<Steps>
+  <Step title="Place pieces and capture">
+    Arrange colored shape pieces on the table inside the calibrated work area. The RGB camera stream shows detected shapes in real time with green contours and color labels. Press **`c`** to capture the current positions. The system prints the number of shapes found and asks you to remove the pieces.
+  </Step>
+  <Step title="Remove pieces and continue">
+    Lift all pieces off the surface and press **`r`**. The system then starts the depth stream and records a baseline depth map (dmax − 5 mm) to define the touch plane.
+  </Step>
+  <Step title="Touch shapes to play sounds">
+    Touch the projected outline of any captured shape with a finger. The depth mask detects your finger as a contour within the shape's area. The corresponding animal sound plays once per touch; an active timer (equal to the sound's duration) prevents repeated triggers until the sound finishes.
+  </Step>
+</Steps>
+
+<Note>
+Only one sound per color can play at a time. If you touch a shape while its sound is still active, the system waits for the timer to expire before allowing retriggering.
+</Note>
+
+## Controls
+
+| Key | Action |
+|---|---|
+| `c` | Capture current shape positions |
+| `r` | Confirm pieces removed; start depth stream |
+| `q` | Quit the game |
+
+## Touch filtering
+
+The depth touch pipeline applies three filters in sequence to reduce noise:
+
+1. Median blur (kernel 5×5)
+2. Gaussian blur (7×7, σ = 0)
+3. Box filter (3×3)
+
+The result is thresholded at 150 and morphologically opened (3×3 kernel). Touch history over five frames is accumulated; a touch is confirmed only when the pixel appears in at least three consecutive frames (`touch_duration_threshold = 3`).

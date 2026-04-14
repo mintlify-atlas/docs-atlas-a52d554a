@@ -1,0 +1,83 @@
+---
+title: "Classification game: sort shapes or colors into zones"
+description: "Sort virtual or physical shape pieces into two projected oval zones, grouping them either by shape type or by color. Press v to verify your classification."
+---
+
+The Classification game projects two large oval zones onto the table surface and asks children to sort pieces into them according to a rule — either all pieces of the same shape together, or all pieces of the same color together. It supports two piece modes: virtual shapes that are projected and dragged by touch, or physical colored shapes detected by the camera. The function signature is:
+
+```python
+juego_clasificacion(device, modo_clasificacion, piezas_fisicas, num_piezas)
+```
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `modo_clasificacion` | `str` | `"figuras"` — sort by shape; `"colores"` — sort by color |
+| `piezas_fisicas` | `bool` | `True` — use physical pieces on the table; `False` — use projected virtual pieces |
+| `num_piezas` | `int` | Number of virtual pieces to generate (5–12); ignored when `piezas_fisicas=True` |
+
+## The two oval zones
+
+Two ellipses are drawn on the videobeam screen using calibrated viewport coordinates:
+
+- **Area 1** — centered at 35% of the horizontal viewport range
+- **Area 2** — centered at 65% of the horizontal viewport range
+- Each oval's horizontal axis is 25% of the viewport width; the vertical axis is 50% of the viewport height
+
+Membership in a zone is tested with the standard ellipse equation:
+
+```python
+def punto_en_elipse(x, y, centro, ejes):
+    h, k = centro
+    a, b = ejes
+    return ((x - h)**2) / (a**2) + ((y - k)**2) / (b**2) <= 1
+```
+
+## Piece modes
+
+<Tabs>
+  <Tab title="Virtual pieces">
+    Virtual pieces are projected shapes that children drag by touching them. The system generates `num_piezas` pieces, avoiding collisions between them:
+
+    - **Shape mode** — two random shape types chosen from: círculo, cuadrado, triángulo, estrella
+    - **Color mode** — two random colors chosen from: amarillo, rojo, verde, azul, naranja, morado
+
+    Each piece has a size of 30 viewport pixels. When a touch point falls within a piece's radius, the piece follows the touch centroid in real time. Pieces cannot overlap each other.
+  </Tab>
+  <Tab title="Physical pieces">
+    Physical pieces are detected each frame via HSV color segmentation and contour approximation using the same pipeline as the Piano and Memory games. Detected shapes are mapped to viewport coordinates and tracked in `figuras_a_dibujar`. Pieces that disappear from the camera view are removed from the board automatically.
+
+    Supported colors: Rojo, Verde, Azul, Amarillo, Naranja, Morado  
+    Supported shapes: círculo (>4 vertices), cuadrado (4 vertices), triángulo (3 vertices)
+  </Tab>
+</Tabs>
+
+## Available shapes and colors
+
+| Shapes | Colors |
+|---|---|
+| círculo, cuadrado, triángulo, estrella | amarillo, rojo, verde, azul, naranja, morado |
+
+## Verifying classification
+
+Press **`v`** to check the current state of the board. The system evaluates each piece's position:
+
+1. Pieces **outside both ovals** are immediately marked incorrect with a red X.
+2. Pieces inside each oval are checked against the sorting rule:
+   - In **shape mode**, the majority shape in each oval is found; any piece of a different shape is marked with a red X.
+   - In **color mode**, the majority color in each oval is found; any piece of a different color is marked with a red X.
+3. If all pieces are correctly sorted, `victory.mp3` plays and the game exits after 5 seconds.
+4. If any piece is marked incorrect, `incorrect.mp3` plays. Red X marks are shown for `DURACION_MARCA = 2.0` seconds, then cleared.
+
+## Controls
+
+| Key | Action |
+|---|---|
+| `v` | Verify the current classification |
+| `h` | Toggle oval visibility (show/hide the projected ellipses) |
+| `q` | Quit the game |
+
+<Tip>
+Use `h` to hide the oval outlines once children have internalized the sorting areas. This adds an extra challenge for more advanced groups.
+</Tip>

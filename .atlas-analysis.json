@@ -1,0 +1,78 @@
+{
+  "projectType": "ai-ml",
+  "projectName": "MagicboARd",
+  "projectDescription": "A spatial augmented reality interactive environment that uses a Kinect depth sensor and a video projector to enable touch-based educational games for preschool children.",
+  "theme": "palm",
+  "primaryColor": "#2D7DD2",
+  "lightColor": "#EAF4FF",
+  "darkColor": "#1A3A5C",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "hardware-setup"
+            ]
+          },
+          {
+            "group": "Calibration",
+            "pages": [
+              "calibration/overview",
+              "calibration/area-calibration",
+              "calibration/depth-mapping"
+            ]
+          },
+          {
+            "group": "Games",
+            "pages": [
+              "games/overview",
+              "games/piano",
+              "games/memory",
+              "games/classification",
+              "games/handprint",
+              "games/avatar",
+              "games/simon-says",
+              "games/tic-tac-toe"
+            ]
+          },
+          {
+            "group": "Technical Reference",
+            "pages": [
+              "reference/architecture",
+              "reference/touch-detection",
+              "reference/coordinate-mapping",
+              "reference/configuration"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Kinect-based depth sensing for touchless touch detection on a projected surface",
+    "Real-time color and shape recognition using OpenCV HSV masking",
+    "Window-to-viewport coordinate mapping between camera space and projector space",
+    "Seven interactive educational games for preschool children",
+    "Automatic surface calibration using projected marker squares",
+    "Depth map (dmax) generation for precise touch threshold computation",
+    "Pygame audio feedback synchronized with game events",
+    "Avatar/drawing creation with flood-fill coloring using finger touch"
+  ],
+  "publicApiSurface": [
+    "calibrar_mesa_y_detectar_toques(device)",
+    "calculate_dmax(device, calibrated_area, xv_min, yv_min, xv_max, yv_max, num_frames)",
+    "mostrar_menu_juegos(device)",
+    "piano(device, videobeam_resolution, min_contour_area, max_contour_area)",
+    "juego_memoria(device)",
+    "juego_clasificacion(device, modo_clasificacion, piezas_fisicas, num_piezas)",
+    "juego_handprint(device, offset)",
+    "juego_personalizacion(device)",
+    "simon_dice(device)",
+    "juego_tic_tac_toe(device)"
+  ]
+}

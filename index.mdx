@@ -1,97 +1,74 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "MagicboARd: Spatial AR for Preschool Education"
+description: "MagicboARd uses a Kinect depth sensor and video projector to deliver touch-based spatial AR educational games for preschool children on any flat table."
 ---
 
-## Setting up
+MagicboARd transforms an ordinary table into an interactive augmented reality surface. A Microsoft Kinect sensor detects when children touch the projected surface, and a video projector displays game elements in real time. The system supports seven educational games designed to develop cognitive, motor, and social skills in preschool children.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick start" icon="rocket" href="/quickstart">
+    Get MagicboARd running in minutes — install dependencies and launch your first game.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Hardware setup" icon="microchip" href="/hardware-setup">
+    Learn how to position and connect the Kinect sensor and video projector.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Calibration" icon="crosshairs" href="/calibration/overview">
+    Align the camera and projector so touch detection is accurate.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Games" icon="gamepad" href="/games/overview">
+    Explore all seven educational games and how to launch them.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## How it works
 
-Everything you need to create world-class documentation.
+MagicboARd combines computer vision and depth sensing to create a markerless touch surface:
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+<Steps>
+  <Step title="Set up hardware">
+    Mount the Kinect sensor approximately 2.4 meters above the table and connect the video projector. The projector creates the interactive surface; the Kinect sees both the surface and children's hands.
+  </Step>
+  <Step title="Calibrate the system">
+    Run `calibrate_area.py` to align the camera's coordinate space with the projector's. The system projects two marker squares and automatically detects them to compute the mapping.
+  </Step>
+  <Step title="Generate the depth map">
+    After calibration, the system captures 500 depth frames to build a baseline depth map (`dmax_map.txt`). This map defines the "surface plane" — any object closer than this plane registers as a touch.
+  </Step>
+  <Step title="Launch a game">
+    Run `python main.py` to open the game menu. Children touch projected game icons to select and play games. Touch feedback is instantaneous with audio responses.
+  </Step>
+</Steps>
 
-## Need inspiration?
+## Key features
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<CardGroup cols={2}>
+  <Card title="Real-time touch detection" icon="hand-pointer">
+    Depth-based touch recognition using dmin/dmax thresholds — no physical contact required with a screen.
+  </Card>
+  <Card title="Color and shape recognition" icon="shapes">
+    HSV-based color segmentation and contour approximation detect physical colored pieces placed on the table.
+  </Card>
+  <Card title="Seven educational games" icon="puzzle-piece">
+    Piano, Memory, Classification, Handprint, Avatar coloring, Simon Says, and Tic-Tac-Toe.
+  </Card>
+  <Card title="Audio feedback" icon="volume-high">
+    Pygame-powered sounds respond instantly to touch events and game outcomes.
+  </Card>
+</CardGroup>
+
+## Technical reference
+
+<CardGroup cols={2}>
+  <Card title="System architecture" icon="diagram-project" href="/reference/architecture">
+    Understand the pipeline from Kinect frames to projected game state.
+  </Card>
+  <Card title="Touch detection algorithm" icon="wave-pulse" href="/reference/touch-detection">
+    Deep dive into the dmin/dmax depth masking and temporal filtering approach.
+  </Card>
+  <Card title="Coordinate mapping" icon="arrows-to-dot" href="/reference/coordinate-mapping">
+    How window-to-viewport transforms convert camera pixels to projector coordinates.
+  </Card>
+  <Card title="Configuration reference" icon="sliders" href="/reference/configuration">
+    All calibration parameters and their effects on touch accuracy.
+  </Card>
+</CardGroup>
